@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
-import { Button, Input } from "@/components/ui";
+import { Button } from "@/components/ui";
+import { loginErrorMessage } from "@/lib/login";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,8 @@ const POINTS = [
   ["Renda aos 60 ou 65", "somada ao INSS de um salário mínimo, em R$ de hoje e projetado."],
 ] as const;
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const error = loginErrorMessage((await searchParams).error);
   const session = await auth().catch(() => null);
   if (session?.user) redirect("/dashboard");
   return (
@@ -29,7 +31,8 @@ export default async function Home() {
       </div>
       <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
         <h2 className="text-lg font-semibold">Entrar</h2>
-        <p className="mt-1 text-sm text-muted">Seu plano fica salvo na sua conta.</p>
+        <p className="mt-1 text-sm text-muted">Acesso para usuários cadastrados. Seu plano fica salvo na sua conta.</p>
+        {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <form className="mt-6" action={async () => { "use server"; await signIn("google", { redirectTo: "/dashboard" }); }}>
           <Button type="submit" variant="ghost" className="w-full py-2.5">
             <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
@@ -40,11 +43,6 @@ export default async function Home() {
             </svg>
             Entrar com Google
           </Button>
-        </form>
-        <div className="my-5 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-line" />ou<span className="h-px flex-1 bg-line" /></div>
-        <form action={async (fd: FormData) => { "use server"; await signIn("resend", { email: String(fd.get("email")), redirectTo: "/dashboard" }); }} className="space-y-2">
-          <Input name="email" type="email" required placeholder="seu@email.com" aria-label="E-mail" />
-          <Button type="submit" className="w-full py-2.5">Receber link por e-mail</Button>
         </form>
       </div>
     </div>
