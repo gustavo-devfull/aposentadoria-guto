@@ -22,7 +22,7 @@ export function Field({ label, error, hint, htmlFor, children }: { label: string
       <label htmlFor={htmlFor} className="mb-1.5 block font-medium">{label}</label>
       {children}
       {hint && !error && <span className="mt-1 block text-xs text-muted">{hint}</span>}
-      {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
+      {error && <span role="alert" className="mt-1 block text-xs text-red-600">{error}</span>}
     </div>
   );
 }
@@ -58,15 +58,22 @@ function Affixed({ prefix, suffix, children }: { prefix?: string; suffix?: strin
 const affixInput = "w-full min-w-0 bg-transparent px-3 py-2 text-sm tabular-nums outline-none";
 const intFmt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 
+/** Texto em reais no formato pt-BR → reais inteiros: "1.500,75" → 1501. Sinais e letras são ignorados. */
+export function parseMoney(text: string): number {
+  const [int = "", dec = ""] = text.split(",");
+  const cents = dec.replace(/\D/g, "").slice(0, 2);
+  return Math.round(Number(int.replace(/\D/g, "") || 0) + Number(`0.${cents || 0}`));
+}
+
 /** Valor em reais (inteiro) com separador de milhar: digita 800000 → mostra 800.000. */
-export function MoneyField({ label, value, onChange, hint }: { label: string; value: number; onChange: (v: number) => void; hint?: ReactNode }) {
+export function MoneyField({ label, value, onChange, hint, error }: { label: string; value: number; onChange: (v: number) => void; hint?: ReactNode; error?: string }) {
   const id = useId();
   return (
-    <Field label={label} hint={hint} htmlFor={id}>
+    <Field label={label} hint={hint} error={error} htmlFor={id}>
       <Affixed prefix="R$">
         <input id={id} className={affixInput} inputMode="numeric" autoComplete="off"
-          value={value ? intFmt.format(value) : ""} placeholder="0"
-          onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "")) || 0)} />
+          value={value ? intFmt.format(value) : ""} placeholder="0" aria-invalid={error ? true : undefined}
+          onChange={(e) => onChange(parseMoney(e.target.value))} />
       </Affixed>
     </Field>
   );
@@ -74,16 +81,16 @@ export function MoneyField({ label, value, onChange, hint }: { label: string; va
 
 /** Número decimal com vírgula; `percent` guarda fração (12 → 0.12). */
 export function NumberField({
-  label, value, onChange, hint, suffix, percent = false,
-}: { label: string; value: number; onChange: (v: number) => void; hint?: ReactNode; suffix?: string; percent?: boolean }) {
+  label, value, onChange, hint, error, suffix, percent = false,
+}: { label: string; value: number; onChange: (v: number) => void; hint?: ReactNode; error?: string; suffix?: string; percent?: boolean }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = percent ? Math.round(value * 10000) / 100 : value;
   const text = draft ?? shown.toLocaleString("pt-BR", { maximumFractionDigits: 2, useGrouping: false });
   return (
-    <Field label={label} hint={hint} htmlFor={id}>
+    <Field label={label} hint={hint} error={error} htmlFor={id}>
       <Affixed suffix={suffix}>
-        <input id={id} className={affixInput} inputMode="decimal" autoComplete="off" value={text}
+        <input id={id} className={affixInput} inputMode="decimal" autoComplete="off" value={text} aria-invalid={error ? true : undefined}
           onFocus={() => setDraft(text)} onBlur={() => setDraft(null)}
           onChange={(e) => {
             const raw = e.target.value.replace(/[^\d,.-]/g, "");

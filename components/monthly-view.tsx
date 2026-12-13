@@ -52,7 +52,7 @@ export function MonthlyView({ plan, simHref = "/simulador" }: { plan: PlanInput 
   const [age, setAge] = useState<number>(ages.at(-1) ?? 65);
   const [mode, setMode] = useState<IncomeMode>("consumo");
   const [nominal, setNominal] = useState(false);
-  const rows = useMemo(() => (input ? monthlySchedule(input, age, mode) : []), [input, age, mode]);
+  const rows = useMemo(() => (input && ages.length ? monthlySchedule(input, age, mode) : []), [input, ages, age, mode]);
 
   if (!plan || !input) {
     return (
@@ -60,6 +60,15 @@ export function MonthlyView({ plan, simHref = "/simulador" }: { plan: PlanInput 
         <h1 className="text-xl font-semibold">Mês a mês</h1>
         <p className="mt-2 text-sm text-muted">Salve um plano no simulador para ver a projeção mês a mês.</p>
         <Link href={simHref} className="mt-6 inline-flex rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:bg-accent-hover">Abrir o simulador</Link>
+      </Card>
+    );
+  }
+
+  if (ages.length === 0) {
+    return (
+      <Card className="mx-auto max-w-lg py-10 text-center">
+        <h1 className="text-xl font-semibold">Mês a mês</h1>
+        <p className="mt-2 text-sm text-muted">Você já tem 65 anos ou mais: não há idade de aposentadoria (60 ou 65) a projetar.</p>
       </Card>
     );
   }

@@ -24,6 +24,14 @@ Cálculo: `lib/simulator.ts` (funções puras). Plano e validação (Zod): `lib/
 `npm test` (Vitest: cálculo, plano e integração com Postgres real em memória via PGlite, incluindo a conversão do modelo antigo).
 `npm run e2e` (Playwright sobre `/demo`; `PW_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"` se o Chromium do Playwright não estiver instalado).
 
+## Login
+Só **Entrar com Google**, e só para quem já está **cadastrado** na tabela `users`: o login não cria contas (conta desconhecida volta para a página inicial com o aviso "não está cadastrada"). O e-mail é comparado sem diferenciar maiúsculas; quem já tinha conta pelo antigo link por e-mail entra com o Google do mesmo e-mail e mantém os dados.
+
+Para liberar alguém, no SQL Editor do Supabase:
+```sql
+insert into users (id, email) values (gen_random_uuid()::text, 'pessoa@gmail.com');
+```
+
 ## Banco (Supabase)
 Tabelas do app: `plans` (um plano por usuário) e `scenarios` (cenários salvos), mais as do Auth.js. Todas com **RLS** ativado sem políticas: a API pública do Supabase fica sem acesso; só o servidor do app lê/grava, sempre filtrando por `user_id`.
 

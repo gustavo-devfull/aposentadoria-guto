@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { savePlanAction, saveScenarioAction } from "@/app/simulador/actions";
 import { RetirementResults } from "@/components/retirement-results";
 import { Button, Card, Field, Input, MoneyField, NumberField } from "@/components/ui";
-import { ageOn, toSimpleInput, type PlanInput } from "@/lib/plan";
+import { ageOn, planInputSchema, toSimpleInput, type PlanInput } from "@/lib/plan";
 import { RATE_PRESETS } from "@/lib/simulator";
 
 const fmtPct = (v: number) => `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
@@ -26,7 +26,15 @@ export function Simulator({ initial, hasPlan, canSave = true }: { initial: PlanI
   const [pending, start] = useTransition();
   const set = <K extends keyof PlanInput>(k: K) => (v: PlanInput[K]) => setPlan((o) => ({ ...o, [k]: v }));
 
-  const validBirth = /^\d{4}-\d{2}-\d{2}$/.test(plan.birthDate) && ageOn(plan.birthDate) > 0;
+  // Mesma validação do servidor, ao vivo: erro no campo e Salvar bloqueado enquanto houver erro.
+  const errors = useMemo(() => {
+    const r = planInputSchema.safeParse(plan);
+    const e: Partial<Record<keyof PlanInput, string>> = {};
+    if (!r.success) for (const i of r.error.issues) e[i.path[0] as keyof PlanInput] ??= i.message;
+    return e;
+  }, [plan]);
+  const valid = Object.keys(errors).length === 0;
+  const validBirth = !errors.birthDate;
   const input = useMemo(() => toSimpleInput(validBirth ? plan : { ...plan, birthDate: initial.birthDate }), [plan, validBirth, initial.birthDate]);
   const realRate = (1 + plan.annualRate) / (1 + plan.inflation) - 1;
   const ipcaRate = (1 + IPCA_SPREAD) * (1 + plan.inflation) - 1;
@@ -35,8 +43,12 @@ export function Simulator({ initial, hasPlan, canSave = true }: { initial: PlanI
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) =>
     start(async () => {
-      const r = await fn();
-      setMsg({ ok: r.ok, text: r.ok ? okMsg : (r.error ?? "Não foi possível salvar.") });
+      try {
+        const r = await fn();
+        setMsg({ ok: r.ok, text: r.ok ? okMsg : (r.error ?? "Não foi possível salvar.") });
+      } catch {
+        setMsg({ ok: false, text: "Não foi possível salvar. Verifique sua conexão e tente novamente." });
+      }
     });
 
   return (
@@ -53,16 +65,16 @@ export function Simulator({ initial, hasPlan, canSave = true }: { initial: PlanI
         <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
           <Card className="space-y-6">
             <Section title="Hoje">
-              <Field label="Data de nascimento" htmlFor="nasc" hint={validBirth ? `${ageOn(plan.birthDate)} anos` : "Data inválida"}>
+              <Field label="Data de nascimento" htmlFor="nasc" hint={`${ageOn(plan.birthDate)} anos`} error={errors.birthDate}>
                 <Input id="nasc" type="date" value={plan.birthDate} onChange={(e) => set("birthDate")(e.target.value)} />
               </Field>
-              <MoneyField label="Investido hoje" value={plan.invested} onChange={set("invested")} />
-              <MoneyField label="Aporte mensal" value={plan.monthly} onChange={set("monthly")} hint="Até a aposentadoria (60 ou 65). Corrigido pela inflação." />
+              <MoneyField label="Investido hoje" value={plan.invested} onChange={set("invested")} error={errors.invested} />
+              <MoneyField label="Aporte mensal" value={plan.monthly} onChange={set("monthly")} error={errors.monthly} hint="Até a aposentadoria (60 ou 65). Corrigido pela inflação." />
             </Section>
 
             <Section title="Rendimento">
               <div className="space-y-2">
-                <NumberField label="Taxa de juros" value={plan.annualRate} onChange={set("annualRate")} percent suffix="% a.a." hint="Use a taxa líquida de IR." />
+                <NumberField label="Taxa de juros" value={plan.annualRate} onChange={set("annualRate")} percent suffix="% a.a." hint="Use a taxa líquida de IR." error={errors.annualRate} />
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Atalhos de taxa">
                   {presets.map((p) => {
                     const on = Math.abs(plan.annualRate - p.rate) < 1e-9;
@@ -75,22 +87,22 @@ export function Simulator({ initial, hasPlan, canSave = true }: { initial: PlanI
                   })}
                 </div>
               </div>
-              <NumberField label="Inflação" value={plan.inflation} onChange={set("inflation")} percent suffix="% a.a."
+              <NumberField label="Inflação" value={plan.inflation} onChange={set("inflation")} percent suffix="% a.a." error={errors.inflation}
                 hint={<>Rende <strong className="font-medium text-fg">{fmtPct(realRate)} a.a.</strong> acima da inflação.</>} />
             </Section>
 
             <Section title="Aposentadoria">
-              <MoneyField label="INSS (salário mínimo)" value={plan.inssBenefit} onChange={set("inssBenefit")} hint={`A partir dos ${plan.inssStartAge} anos.`} />
-              <NumberField label="A renda deve durar até" value={plan.horizonAge} onChange={(v) => set("horizonAge")(Math.round(v))} suffix="anos" />
+              <MoneyField label="INSS (salário mínimo)" value={plan.inssBenefit} onChange={set("inssBenefit")} hint={`A partir dos ${plan.inssStartAge} anos.`} error={errors.inssBenefit ?? errors.inssStartAge} />
+              <NumberField label="A renda deve durar até" value={plan.horizonAge} onChange={(v) => set("horizonAge")(Math.round(v))} suffix="anos" error={errors.horizonAge} />
             </Section>
 
             <div className="space-y-3 border-t border-line pt-5">
-              <Button className="w-full py-2.5" disabled={pending || !canSave} onClick={() => run(() => savePlanAction(plan), "Plano salvo. Ele aparece em Meu plano.")}>
+              <Button className="w-full py-2.5" disabled={pending || !canSave || !valid} onClick={() => run(() => savePlanAction(plan), "Plano salvo. Ele aparece em Meu plano.")}>
                 Salvar como meu plano
               </Button>
               <div className="flex gap-2">
                 <Input placeholder="Nome do cenário" aria-label="Nome do cenário" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-                <Button variant="ghost" className="shrink-0" disabled={pending || !canSave}
+                <Button variant="ghost" className="shrink-0" disabled={pending || !canSave || !valid}
                   onClick={() => run(async () => {
                     const r = await saveScenarioAction(name, plan);
                     if (r.ok) setName("");
@@ -99,6 +111,7 @@ export function Simulator({ initial, hasPlan, canSave = true }: { initial: PlanI
                   Salvar cenário
                 </Button>
               </div>
+              {!valid && <p className="text-xs text-red-600">Corrija os campos destacados para salvar.</p>}
               {msg && <p role="status" className={`text-sm ${msg.ok ? "text-good" : "text-red-600"}`}>{msg.text}</p>}
             </div>
           </Card>
