@@ -3,12 +3,13 @@
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card } from "@/components/ui";
+import { brDate } from "@/lib/date";
 import { formatBRL0 } from "@/lib/format";
 import { RETIREMENT_AGES } from "@/lib/plan";
 import { simulateRetirement, wealthByAge, type SimpleInput, type SimpleResult } from "@/lib/simulator";
 
 export const COLORS = ["#3b82f6", "#f97316", "#10b981"];
-const thisYear = () => new Date().getFullYear();
+const thisYear = () => brDate().y;
 const compact = (v: number) =>
   v >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : formatBRL0(v);
 
@@ -20,7 +21,9 @@ function DetailTable({ res, input }: { res: SimpleResult; input: SimpleInput }) 
   const p = res.projetado;
   const yRet = thisYear() + Math.round(res.anosAteAposentadoria);
   const yInss = thisYear() + Math.round(res.anosAteInss);
+  const yTotal = thisYear() + Math.round(res.anosAteRendaTotal);
   const bridge = res.retirementAge < input.inssStartAge;
+  const totalFrom = Math.max(res.retirementAge, input.inssStartAge);
   const row = (label: string, today: number, projected: number, year: number, strong = false) => (
     <tr className="border-t border-line">
       <td className="py-2 pr-2 text-muted">{label}</td>
@@ -46,10 +49,10 @@ function DetailTable({ res, input }: { res: SimpleResult; input: SimpleInput }) 
         {section(bridge ? `Renda mensal dos ${res.retirementAge} aos ${input.inssStartAge}` : "Renda mensal dos investimentos")}
         {row("Vivendo só dos juros", res.rendaJuros, p.rendaJuros, yRet)}
         {row(`Consumindo até ${input.horizonAge}`, res.rendaConsumo, p.rendaConsumo, yRet)}
-        {section(`Renda mensal a partir dos ${input.inssStartAge} (com INSS)`)}
+        {section(`Renda mensal a partir dos ${totalFrom} (com INSS)`)}
         {row("INSS", res.inss, p.inss, yInss)}
-        {row("Total só dos juros", res.rendaJuros + res.inss, p.totalJuros, yInss, true)}
-        {row(`Total consumindo até ${input.horizonAge}`, res.rendaConsumo + res.inss, p.totalConsumo, yInss, true)}
+        {row("Total só dos juros", res.rendaJuros + res.inss, p.totalJuros, yTotal, true)}
+        {row(`Total consumindo até ${input.horizonAge}`, res.rendaConsumo + res.inss, p.totalConsumo, yTotal, true)}
       </tbody>
     </table>
   );
@@ -58,7 +61,8 @@ function DetailTable({ res, input }: { res: SimpleResult; input: SimpleInput }) 
 /** Destaque: a renda mensal total a partir do INSS; abaixo, as variações e o detalhamento. */
 export function ResultCard({ res, input, color }: { res: SimpleResult; input: SimpleInput; color: string }) {
   const bridge = res.retirementAge < input.inssStartAge;
-  const yInss = thisYear() + Math.round(res.anosAteInss);
+  const yTotal = thisYear() + Math.round(res.anosAteRendaTotal);
+  const totalFrom = Math.max(res.retirementAge, input.inssStartAge);
   return (
     <Card className="flex flex-col">
       <div className="flex items-center justify-between gap-2">
@@ -69,10 +73,10 @@ export function ResultCard({ res, input, color }: { res: SimpleResult; input: Si
         <span className="rounded-full bg-subtle px-2.5 py-0.5 text-xs text-muted tabular-nums">{compact(res.patrimonio)} acumulados</span>
       </div>
 
-      <p className="mt-4 text-xs text-muted">Renda mensal a partir dos {input.inssStartAge}, com INSS</p>
+      <p className="mt-4 text-xs text-muted">Renda mensal a partir dos {totalFrom}, com INSS</p>
       <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">{formatBRL0(res.rendaConsumo + res.inss)}</p>
       <p className="mt-1 text-xs text-muted tabular-nums">
-        consumindo o patrimônio até {input.horizonAge} · {formatBRL0(res.projetado.totalConsumo)} em {yInss}
+        consumindo o patrimônio até {input.horizonAge} · {formatBRL0(res.projetado.totalConsumo)} em {yTotal}
       </p>
 
       <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
@@ -167,7 +171,7 @@ export function WealthChart({ input, ages }: { input: SimpleInput; ages: number[
 export function RetirementResults({ input }: { input: SimpleInput }) {
   const results = useResults(input);
   const ages = useMemo(() => results.map((r) => r.retirementAge), [results]);
-  if (results.length === 0) return <Card><p className="text-sm text-muted">Sua idade atual já passou de 65 anos.</p></Card>;
+  if (results.length === 0) return <Card><p className="text-sm text-muted">Você já tem 65 anos ou mais: não há idade de aposentadoria (60 ou 65) a simular.</p></Card>;
   return (
     <>
       <div className="grid gap-4 md:grid-cols-2" data-testid="kpis">

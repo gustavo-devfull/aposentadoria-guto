@@ -43,7 +43,7 @@ export function Dashboard({ plan, editHref = "/simulador", monthlyHref = "/mes-a
       </div>
       <Card>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6" data-testid="plan-summary">
-          {item("Idade", `${input.currentAge} anos`)}
+          {item("Idade", `${Math.floor(input.currentAge)} anos`)}
           {item("Investido hoje", formatBRL0(plan.invested))}
           {item("Aporte mensal", formatBRL0(plan.monthly))}
           {item("Taxa de juros", `${formatPercent(plan.annualRate)} a.a.`)}

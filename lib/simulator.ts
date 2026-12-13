@@ -6,7 +6,10 @@
  * e o aporte é considerado corrigido pela inflação (mesmo poder de compra). O valor projetado
  * (nominal, no ano em que acontece) é o valor de hoje × (1 + inflação)^anos.
  * Convenção do motor: aporte no fim do mês. Impostos não são calculados — use a taxa líquida de IR.
+ * A idade atual pode ser fracionária (precisão de mês): 51,5 = 51 anos e 6 meses.
  */
+
+import { brDate } from "@/lib/date";
 
 export interface SimpleInput {
   currentAge: number;
@@ -41,7 +44,9 @@ export interface SimpleResult {
   /** Anos até a aposentadoria e até o início do INSS (para datar os valores projetados). */
   anosAteAposentadoria: number;
   anosAteInss: number;
-  /** Os mesmos valores em R$ projetados (nominais). Rendas: 1º mês da aposentadoria; INSS e totais: aos `inssStartAge`. */
+  /** Anos até receber as duas rendas (investimentos + INSS): a mais tardia entre aposentadoria e INSS. */
+  anosAteRendaTotal: number;
+  /** Os mesmos valores em R$ projetados (nominais). Rendas: 1º mês da aposentadoria; INSS: aos `inssStartAge`; totais: em `anosAteRendaTotal`. */
   projetado: {
     patrimonio: number;
     totalAportado: number;
@@ -97,6 +102,8 @@ export function simulateRetirement(input: SimpleInput, retirementAge: number): S
   const anosAteInss = Math.max(0, input.inssStartAge - input.currentAge);
   const fRet = inflationFactor(input.inflation, anosAteAposentadoria);
   const fInss = inflationFactor(input.inflation, anosAteInss);
+  const anosAteRendaTotal = Math.max(anosAteAposentadoria, anosAteInss);
+  const fTotal = inflationFactor(input.inflation, anosAteRendaTotal);
   return {
     retirementAge,
     months,
@@ -107,14 +114,15 @@ export function simulateRetirement(input: SimpleInput, retirementAge: number): S
     inss: input.inssBenefit,
     anosAteAposentadoria,
     anosAteInss,
+    anosAteRendaTotal,
     projetado: {
       patrimonio: patrimonio * fRet,
       totalAportado: nominalContributions(input.monthly, input.inflation, months),
       rendaJuros: rendaJuros * fRet,
       rendaConsumo: rendaConsumo * fRet,
       inss: input.inssBenefit * fInss,
-      totalJuros: (rendaJuros + input.inssBenefit) * fInss,
-      totalConsumo: (rendaConsumo + input.inssBenefit) * fInss,
+      totalJuros: (rendaJuros + input.inssBenefit) * fTotal,
+      totalConsumo: (rendaConsumo + input.inssBenefit) * fTotal,
     },
   };
 }
@@ -128,23 +136,23 @@ export interface ChartPoint { age: number; [key: string]: number }
 export function wealthByAge(input: SimpleInput, retirementAges: number[], nominal = false): ChartPoint[] {
   const r = realMonthlyRate(input.annualRate, input.inflation);
   const start = Math.floor(input.currentAge);
-  const points: ChartPoint[] = [];
   const series = retirementAges.map((age) => {
     const res = simulateRetirement(input, age);
-    return { age, saque: res.rendaConsumo, balance: input.invested };
+    return { age, saque: res.rendaConsumo, months: res.months, balance: input.invested };
   });
-  points.push({ age: start, ...Object.fromEntries(series.map((s) => [`a${s.age}`, s.balance])) });
+  const points: ChartPoint[] = [{ age: start, ...Object.fromEntries(series.map((s) => [`a${s.age}`, s.balance])) }];
+  // Mês a mês a partir de hoje (mesmas convenções de monthlySchedule); um ponto a cada aniversário.
+  let k = 0;
   for (let age = start + 1; age <= input.horizonAge; age++) {
-    const point: ChartPoint = { age };
-    for (const s of series) {
-      for (let m = 0; m < 12; m++) {
-        const monthAge = age - 1 + m / 12;
-        if (monthAge < s.age) s.balance = s.balance * (1 + r) + input.monthly;
+    const target = Math.round((age - input.currentAge) * 12);
+    for (; k < target; k++) {
+      for (const s of series) {
+        if (k < s.months) s.balance = s.balance * (1 + r) + input.monthly;
         else s.balance = Math.max(0, (s.balance - s.saque) * (1 + r));
       }
-      point[`a${s.age}`] = Math.round(s.balance * (nominal ? inflationFactor(input.inflation, age - start) : 1));
     }
-    points.push(point);
+    const f = nominal ? inflationFactor(input.inflation, target / 12) : 1;
+    points.push({ age, ...Object.fromEntries(series.map((s) => [`a${s.age}`, Math.round(s.balance * f)])) });
   }
   return points;
 }
@@ -182,7 +190,8 @@ export function monthlySchedule(input: SimpleInput, retirementAge: number, mode:
   const saqueMensal = mode === "consumo" ? res.rendaConsumo : res.rendaJuros;
   const total = Math.max(0, Math.round((input.horizonAge - input.currentAge) * 12));
   const inssFrom = Math.round((input.inssStartAge - input.currentAge) * 12);
-  const y0 = today.getUTCFullYear(), m0 = today.getUTCMonth();
+  const { y: y0, m: m1 } = brDate(today);
+  const m0 = m1 - 1;
   const gm = Math.pow(1 + input.inflation, 1 / 12);
   const rows: MonthRow[] = [];
   let saldo = input.invested;

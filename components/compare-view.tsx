@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { deleteScenarioAction } from "@/app/simulador/actions";
 import { COLORS } from "@/components/retirement-results";
 import { Button, Card } from "@/components/ui";
+import { brDate } from "@/lib/date";
 import { formatBRL0, formatDate, formatPercent } from "@/lib/format";
 import { RETIREMENT_AGES, toSimpleInput } from "@/lib/plan";
 import { simulateRetirement } from "@/lib/simulator";
@@ -22,6 +23,17 @@ const row = (label: string, values: string[], sub?: string[], nums?: (number | n
 export function CompareView({ scenarios, canDelete = true }: { scenarios: Scenario[]; canDelete?: boolean }) {
   const [selected, setSelected] = useState<string[]>(() => scenarios.slice(0, 3).map((s) => s.id));
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const remove = (id: string) =>
+    start(async () => {
+      setError(null);
+      try {
+        const r = await deleteScenarioAction(id);
+        if (!r.ok) setError(r.error);
+      } catch {
+        setError("Não foi possível excluir. Verifique sua conexão e tente novamente.");
+      }
+    });
   const toggle = (id: string) =>
     setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= 3 ? cur : [...cur, id]));
   const chosen = useMemo(() => scenarios.filter((s) => selected.includes(s.id)), [selected, scenarios]);
@@ -29,7 +41,7 @@ export function CompareView({ scenarios, canDelete = true }: { scenarios: Scenar
   const tables = useMemo(() => {
     const inputs = chosen.map((s) => toSimpleInput(s.input));
     const premissas = [
-      row("Idade atual", inputs.map((i) => `${i.currentAge} anos`)),
+      row("Idade atual", inputs.map((i) => `${Math.floor(i.currentAge)} anos`)),
       row("Investido hoje", chosen.map((s) => formatBRL0(s.input.invested))),
       row("Aporte mensal", chosen.map((s) => formatBRL0(s.input.monthly))),
       row("Taxa de juros", chosen.map((s) => `${formatPercent(s.input.annualRate)} a.a.`)),
@@ -40,7 +52,7 @@ export function CompareView({ scenarios, canDelete = true }: { scenarios: Scenar
     const resultados = RETIREMENT_AGES.flatMap((age) => {
       const res = inputs.map((i) => (age > i.currentAge ? simulateRetirement(i, age) : null));
       type R = NonNullable<(typeof res)[number]>;
-      const year = new Date().getFullYear();
+      const year = brDate().y;
       const v = (f: (r: R) => number) => res.map((r) => (r ? formatBRL0(f(r)) : "—"));
       const n = (f: (r: R) => number) => res.map((r) => (r ? f(r) : null));
       const proj = (f: (r: R) => number) =>
@@ -107,12 +119,13 @@ export function CompareView({ scenarios, canDelete = true }: { scenarios: Scenar
                       <span><strong className="font-medium">{s.nome}</strong> <span className="text-muted">· {formatDate(s.createdAt)}</span></span>
                     </label>
                     {canDelete && (
-                      <Button variant="ghost" disabled={pending} onClick={() => start(async () => { await deleteScenarioAction(s.id); })}>Excluir</Button>
+                      <Button variant="ghost" disabled={pending} onClick={() => remove(s.id)}>Excluir</Button>
                     )}
                   </li>
                 );
               })}
             </ul>
+            {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
           </Card>
           {chosen.length >= 2 ? (
             <>
